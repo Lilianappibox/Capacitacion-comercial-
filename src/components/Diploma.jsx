@@ -8,10 +8,22 @@ function formatMes(mesKey) {
   return `${MESES_ES[parseInt(month) - 1]} ${year}`
 }
 
-function dibujarDiploma(canvas, { nombre, mes, puntos, nivel, nivelEmoji, posicion }) {
+function cargarImagen(src) {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => resolve(null)
+    img.src = src
+  })
+}
+
+async function dibujarDiploma(canvas, { nombre, mes, puntos, nivel, nivelEmoji, posicion }) {
   const ctx = canvas.getContext('2d')
   const W = canvas.width
   const H = canvas.height
+
+  // Cargar logo blanco (para fondo púrpura)
+  const logo = await cargarImagen('/logo-pibox-blanco.png')
 
   // Fondo blanco
   ctx.fillStyle = '#ffffff'
@@ -31,16 +43,23 @@ function dibujarDiploma(canvas, { nombre, mes, puntos, nivel, nivelEmoji, posici
   ctx.fillStyle = '#7334CC'
   ctx.fillRect(30, 30, W - 60, 140)
 
-  // Texto PIBOX en header
-  ctx.fillStyle = '#ffffff'
-  ctx.font = 'bold 52px Georgia, serif'
-  ctx.textAlign = 'center'
-  ctx.fillText('pibox', W / 2, 108)
+  // Logo oficial Pibox en header
+  if (logo) {
+    const logoH = 70
+    const logoW = (logo.width / logo.height) * logoH
+    ctx.drawImage(logo, W / 2 - logoW / 2, 38, logoW, logoH)
+  } else {
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'bold 52px Georgia, serif'
+    ctx.textAlign = 'center'
+    ctx.fillText('pibox', W / 2, 108)
+  }
 
   // Subtítulo header
   ctx.font = '18px Georgia, serif'
   ctx.fillStyle = 'rgba(255,255,255,0.8)'
-  ctx.fillText('Academia Comercial', W / 2, 140)
+  ctx.textAlign = 'center'
+  ctx.fillText('Academia Comercial', W / 2, 148)
 
   // Título diploma
   ctx.fillStyle = '#7334CC'
@@ -189,7 +208,7 @@ export default function ModalDiploma({ usuario, mes, puntos, nivel, nivelEmoji, 
     const canvas = canvasRef.current
     if (!canvas) return
     dibujarDiploma(canvas, { nombre: usuario, mes, puntos, nivel, nivelEmoji, posicion })
-    setListo(true)
+      .then(() => setListo(true))
   }, [])
 
   const descargar = () => {
