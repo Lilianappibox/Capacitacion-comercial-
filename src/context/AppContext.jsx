@@ -162,9 +162,17 @@ export function AppProvider({ children }) {
   const [capsulas, setCapsulas] = useState(() => parseSafe('pibox-capsulas', CAPSULAS))
   const [herramientas, setHerramientas] = useState(() => parseSafe('pibox-herramientas', HERRAMIENTAS_COMERCIALES))
 
+  // Limpiar admins del ranking al iniciar
+  useEffect(() => {
+    setRanking(prev => prev.filter(r => {
+      const u = usuarios.find(u => u.email === r.email)
+      return !u || u.rol !== 'admin'
+    }))
+  }, [])
+
   // Cargar datos del usuario al iniciar sesión
   useEffect(() => {
-    if (usuario) {
+    if (usuario && usuario.rol !== 'admin') {
       setProgreso(getProgresoUsuario(usuario.email))
       setPuntosTotales(getPuntosUsuario(usuario.email))
     }
@@ -216,6 +224,7 @@ export function AppProvider({ children }) {
   const isAdmin = usuario?.rol === 'admin'
 
   const completarModulo = (moduloId, puntosGanados) => {
+    if (usuario?.rol === 'admin') return
     if (progreso[moduloId]) return
     const nuevoProg = { ...progreso, [moduloId]: { completado: true, fecha: new Date().toISOString() } }
     setProgreso(nuevoProg)
@@ -226,6 +235,7 @@ export function AppProvider({ children }) {
   }
 
   const sumarPuntos = (pts) => {
+    if (usuario?.rol === 'admin') return 0
     const nuevosPuntos = puntosTotales + pts
     setPuntosTotales(nuevosPuntos)
     actualizarRanking(usuario, pts, 0)
@@ -233,7 +243,7 @@ export function AppProvider({ children }) {
   }
 
   const actualizarRanking = (u, pts, modulos) => {
-    if (!u) return
+    if (!u || u.rol === 'admin') return
     setRanking(prev => {
       const lista = [...prev]
       const idx = lista.findIndex(r => r.email === u.email)
@@ -242,7 +252,7 @@ export function AppProvider({ children }) {
       } else {
         lista.push({ nombre: u.nombre, email: u.email, puntos: pts, nivel: getNivel(pts).nombre, completados: modulos })
       }
-      return lista.sort((a, b) => b.puntos - a.puntos)
+      return lista.filter(r => r.rol !== 'admin').sort((a, b) => b.puntos - a.puntos)
     })
   }
 
