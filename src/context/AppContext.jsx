@@ -77,6 +77,49 @@ function getPuntosUsuario(email) {
   return saved ? parseInt(saved) : 0
 }
 
+function getMesActual() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+function checkResetMensual(usuarios, ranking) {
+  const mesActual = getMesActual()
+  const ultimoReset = localStorage.getItem('pibox-ultimo-reset')
+  if (ultimoReset === mesActual) return { resetHecho: false }
+
+  // Guardar historial del mes anterior
+  const historialPrev = JSON.parse(localStorage.getItem('pibox-historial') || '[]')
+  const mesAnterior = ultimoReset || mesActual
+
+  // Snapshot de puntos actuales de todos los usuarios
+  const snapshot = usuarios.map(u => ({
+    email: u.email,
+    nombre: u.nombre,
+    puntos: getPuntosUsuario(u.email),
+    completados: ranking.find(r => r.email === u.email)?.completados || 0,
+  })).filter(u => u.puntos > 0)
+
+  if (snapshot.length > 0) {
+    historialPrev.unshift({ mes: mesAnterior, usuarios: snapshot })
+    localStorage.setItem('pibox-historial', JSON.stringify(historialPrev))
+  }
+
+  // Resetear puntos de todos los usuarios
+  usuarios.forEach(u => {
+    localStorage.setItem(`pibox-puntos-${u.email}`, '0')
+    localStorage.removeItem(`pibox-progreso-${u.email}`)
+    localStorage.removeItem(`pibox-act-vistos-${u.email}`)
+    localStorage.removeItem(`pibox-procesos-progreso-${u.email}`)
+  })
+
+  // Resetear ranking a 0 puntos
+  const nuevoRanking = ranking.map(r => ({ ...r, puntos: 0, completados: 0 }))
+  localStorage.setItem('pibox-ranking', JSON.stringify(nuevoRanking))
+  localStorage.setItem('pibox-ultimo-reset', mesActual)
+
+  return { resetHecho: true, nuevoRanking }
+}
+
 export function AppProvider({ children }) {
   const [usuario, setUsuario] = useState(() => {
     const saved = localStorage.getItem('pibox-sesion')
@@ -85,9 +128,20 @@ export function AppProvider({ children }) {
   const [usuarios, setUsuarios] = useState(getUsuarios)
   const [progreso, setProgreso] = useState({})
   const [puntosTotales, setPuntosTotales] = useState(0)
+  const [historial, setHistorial] = useState(() =>
+    JSON.parse(localStorage.getItem('pibox-historial') || '[]')
+  )
   const [ranking, setRanking] = useState(() => {
+    const usuariosActuales = getUsuarios()
     const saved = localStorage.getItem('pibox-ranking')
-    return saved ? JSON.parse(saved) : RANKING_INICIAL
+    const rankingActual = saved ? JSON.parse(saved) : RANKING_INICIAL
+    // Verificar reset mensual al iniciar
+    const { resetHecho, nuevoRanking } = checkResetMensual(usuariosActuales, rankingActual)
+    if (resetHecho) {
+      setHistorial(JSON.parse(localStorage.getItem('pibox-historial') || '[]'))
+      return nuevoRanking
+    }
+    return rankingActual
   })
   const [biblioteca, setBiblioteca] = useState(() => {
     const saved = localStorage.getItem('pibox-biblioteca')
@@ -262,6 +316,7 @@ export function AppProvider({ children }) {
       usuario, isAdmin, login, logout,
       usuarios, agregarUsuario, editarUsuario, eliminarUsuario, cambiarPassword,
       progreso, puntosTotales, completarModulo, sumarPuntos,
+      historial, mesActual: getMesActual(),
       ranking, setRanking,
       biblioteca, agregarDocumento, eliminarDocumento,
       flujos, agregarFlujo, editarFlujo, eliminarFlujo,
