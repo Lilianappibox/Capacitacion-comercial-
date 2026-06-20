@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { NIVELES, getNivel } from '../data/content'
-import { Trophy, Star, History, ChevronDown, ChevronUp } from 'lucide-react'
+import { Trophy, History, ChevronDown, ChevronUp, Award } from 'lucide-react'
+import ModalDiploma from '../components/Diploma'
 
 const POSICION_STYLES = [
   { bg: 'bg-yellow-400', text: 'text-gray-900', icon: '🥇' },
@@ -55,6 +56,7 @@ function TablaRanking({ lista, usuarioNombre }) {
 
 function MesHistorial({ entry, usuarioNombre }) {
   const [abierto, setAbierto] = useState(false)
+  const [diplomaUsuario, setDiplomaUsuario] = useState(null)
   const sorted = [...entry.usuarios].sort((a, b) => b.puntos - a.puntos)
   const ganador = sorted[0]
 
@@ -79,8 +81,55 @@ function MesHistorial({ entry, usuarioNombre }) {
 
       {abierto && (
         <div className="px-5 pb-5">
-          <TablaRanking lista={sorted} usuarioNombre={usuarioNombre} />
+          <div className="divide-y divide-gray-50 bg-white rounded-2xl border border-gray-100 overflow-hidden">
+            {sorted.map((r, i) => {
+              const nivel = getNivel(r.puntos)
+              const esMio = r.nombre === usuarioNombre
+              return (
+                <div key={r.email || r.nombre}
+                  className={`flex items-center gap-3 px-4 py-3 ${esMio ? 'bg-orange-50' : ''}`}>
+                  <div className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0
+                    ${i < 3 ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-500'}`}>
+                    {i < 3 ? ['🥇','🥈','🥉'][i] : i + 1}
+                  </div>
+                  <div className="w-8 h-8 bg-pibox-purple rounded-full flex items-center justify-center text-white font-bold text-xs flex-shrink-0">
+                    {r.nombre.charAt(0)}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className={`font-semibold text-sm truncate ${esMio ? 'text-pibox-orange' : 'text-gray-800'}`}>
+                      {r.nombre}
+                    </p>
+                    <p className="text-xs text-gray-400">{nivel.emoji} {nivel.nombre}</p>
+                  </div>
+                  <div className="text-right flex-shrink-0 mr-3">
+                    <p className="font-bold text-pibox-orange text-sm">{r.puntos} pts</p>
+                  </div>
+                  <button
+                    onClick={() => setDiplomaUsuario({ ...r, posicion: i + 1 })}
+                    className="flex items-center gap-1.5 bg-yellow-50 hover:bg-yellow-100 text-yellow-700 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all flex-shrink-0"
+                  >
+                    <Award size={13} /> Diploma
+                  </button>
+                </div>
+              )
+            })}
+            {sorted.length === 0 && (
+              <div className="p-6 text-center text-gray-400 text-sm">Sin datos.</div>
+            )}
+          </div>
         </div>
+      )}
+
+      {diplomaUsuario && (
+        <ModalDiploma
+          usuario={diplomaUsuario.nombre}
+          mes={entry.mes}
+          puntos={diplomaUsuario.puntos}
+          nivel={getNivel(diplomaUsuario.puntos).nombre}
+          nivelEmoji={getNivel(diplomaUsuario.puntos).emoji}
+          posicion={diplomaUsuario.posicion}
+          onClose={() => setDiplomaUsuario(null)}
+        />
       )}
     </div>
   )
