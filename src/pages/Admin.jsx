@@ -31,6 +31,8 @@ export default function Admin() {
   const [cargandoArchivo, setCargandoArchivo] = useState(false)
   const [formKAM, setFormKAM] = useState({ nombre: '', puntos: 0 })
   const [toast, setToast] = useState('')
+  const [rankingPendiente, setRankingPendiente] = useState(null)
+  const [confirmReset, setConfirmReset] = useState(false)
 
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 3000) }
 
@@ -39,13 +41,32 @@ export default function Admin() {
     const nuevo = { nombre: formKAM.nombre.trim(), puntos: Number(formKAM.puntos), nivel: 'Básica', completados: 0 }
     const nuevo_ranking = [...ranking, nuevo].sort((a, b) => b.puntos - a.puntos)
     setRanking(nuevo_ranking)
+    setRankingPendiente(null)
     setFormKAM({ nombre: '', puntos: 0 })
     showToast('KAM agregado al ranking')
   }
 
   const eliminarKAM = (nombre) => {
-    setRanking(ranking.filter(r => r.nombre !== nombre))
-    showToast('KAM eliminado')
+    setRankingPendiente(ranking.filter(r => r.nombre !== nombre))
+  }
+
+  const guardarCambiosRanking = () => {
+    if (!rankingPendiente) return
+    setRanking(rankingPendiente)
+    setRankingPendiente(null)
+    showToast('Cambios guardados')
+  }
+
+  const cancelarCambiosRanking = () => {
+    setRankingPendiente(null)
+  }
+
+  const resetearPuntos = () => {
+    const reseteado = ranking.map(r => ({ ...r, puntos: 0, completados: 0 }))
+    setRanking(reseteado)
+    setRankingPendiente(null)
+    setConfirmReset(false)
+    showToast('Puntos reseteados a 0')
   }
 
   const handleArchivoChange = (e) => {
@@ -293,7 +314,8 @@ export default function Admin() {
 
       {tab === 'ranking' && (
         <div>
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-6">
+          {/* Agregar KAM */}
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-4">
             <h2 className="font-bold text-gray-800 mb-4">Agregar KAM al ranking</h2>
             <div className="flex gap-3">
               <input
@@ -316,13 +338,17 @@ export default function Admin() {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100">
+          {/* Lista ranking */}
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden mb-4">
+            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
               <h2 className="font-bold text-gray-800">KAMs en el ranking</h2>
+              {rankingPendiente && (
+                <span className="text-xs text-orange-500 font-semibold bg-orange-50 px-2 py-1 rounded-lg">Cambios sin guardar</span>
+              )}
             </div>
             <div className="divide-y divide-gray-50">
-              {ranking.map((r, i) => (
-                <div key={r.nombre} className="flex items-center gap-4 px-5 py-3">
+              {(rankingPendiente || ranking).map((r, i) => (
+                <div key={r.nombre} className={`flex items-center gap-4 px-5 py-3 ${rankingPendiente ? 'opacity-60' : ''}`}>
                   <span className="w-6 text-center font-bold text-gray-500 text-sm">#{i + 1}</span>
                   <div className="flex-1">
                     <p className="font-semibold text-sm text-gray-800">{r.nombre}</p>
@@ -334,7 +360,44 @@ export default function Admin() {
                 </div>
               ))}
             </div>
+
+            {/* Botones guardar/cancelar tras eliminar */}
+            {rankingPendiente && (
+              <div className="px-5 py-4 border-t border-orange-100 bg-orange-50 flex gap-3">
+                <button onClick={guardarCambiosRanking}
+                  className="flex-1 bg-pibox-purple text-white font-bold py-2.5 rounded-xl hover:bg-pibox-purple-dark transition-all text-sm">
+                  Guardar cambios
+                </button>
+                <button onClick={cancelarCambiosRanking}
+                  className="px-4 py-2.5 border-2 border-gray-200 rounded-xl text-sm font-semibold text-gray-600 hover:bg-white">
+                  Cancelar
+                </button>
+              </div>
+            )}
           </div>
+
+          {/* Resetear puntos */}
+          {!confirmReset ? (
+            <button onClick={() => setConfirmReset(true)}
+              className="w-full flex items-center justify-center gap-2 border-2 border-red-200 text-red-500 font-bold py-3 rounded-2xl hover:bg-red-50 transition-all text-sm">
+              🔄 Resetear todos los puntos a 0
+            </button>
+          ) : (
+            <div className="bg-red-50 border-2 border-red-200 rounded-2xl p-5">
+              <p className="font-bold text-red-700 mb-1">¿Confirmar reseteo?</p>
+              <p className="text-sm text-red-500 mb-4">Todos los puntos y módulos completados quedarán en 0. Esta acción no se puede deshacer.</p>
+              <div className="flex gap-3">
+                <button onClick={resetearPuntos}
+                  className="flex-1 bg-red-500 text-white font-bold py-2.5 rounded-xl hover:bg-red-600 transition-all text-sm">
+                  Sí, resetear todo
+                </button>
+                <button onClick={() => setConfirmReset(false)}
+                  className="flex-1 border-2 border-gray-200 text-gray-600 font-bold py-2.5 rounded-xl hover:bg-white transition-all text-sm">
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
