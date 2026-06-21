@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext'
-import { Plus, Trash2, Users, BookOpen, FileText, Settings, Upload, CheckCircle, Edit2, X } from 'lucide-react'
+import { Plus, Trash2, Users, BookOpen, FileText, Settings, Upload, CheckCircle, Edit2, X, Clock, ThumbsUp, ThumbsDown } from 'lucide-react'
 import { guardarArchivo } from '../utils/fileStorage'
 
 const FORM_INICIAL = { nombre: '', tipo: 'PDF', categoria: 'Servicios', descripcion: '', fecha: new Date().toISOString().split('T')[0] }
@@ -13,6 +13,7 @@ export default function Admin() {
     trivia, setTrivia,
     capsulas, setCapsulas,
     herramientas, agregarHerramienta, editarHerramienta, eliminarHerramienta,
+    propuestas, aprobarPropuesta, rechazarPropuesta, eliminarPropuesta, PUNTOS_CAPSULA_BONUS,
   } = useApp()
 
   const crudItem = (setter) => ({
@@ -118,6 +119,10 @@ export default function Admin() {
           { id: 'trivia', label: '🎯 Trivia' },
           { id: 'capsulas', label: '⚡ Cápsulas' },
           { id: 'herramientas', label: '🛠️ Herramientas' },
+          {
+            id: 'propuestas',
+            label: `💡 Propuestas${propuestas.filter(p => p.estado === 'pendiente').length > 0 ? ` (${propuestas.filter(p => p.estado === 'pendiente').length})` : ''}`,
+          },
         ].map(t => (
           <button
             key={t.id}
@@ -411,6 +416,133 @@ export default function Admin() {
               onEditar={(id, item) => editarHerramienta(tipo, id, item)}
               onEliminar={(id) => eliminarHerramienta(tipo, id)}
             />
+          ))}
+        </div>
+      )}
+
+      {tab === 'propuestas' && (
+        <PropuestasRevisor
+          propuestas={propuestas}
+          onAprobar={aprobarPropuesta}
+          onRechazar={rechazarPropuesta}
+          onEliminar={eliminarPropuesta}
+          puntosBonus={PUNTOS_CAPSULA_BONUS}
+        />
+      )}
+    </div>
+  )
+}
+
+function PropuestasRevisor({ propuestas, onAprobar, onRechazar, onEliminar, puntosBonus }) {
+  const [tab, setTab] = useState('pendiente')
+  const [motivoId, setMotivoId] = useState(null)
+  const [motivo, setMotivo] = useState('')
+
+  const filtradas = propuestas.filter(p => p.estado === tab)
+  const pendientes = propuestas.filter(p => p.estado === 'pendiente').length
+
+  const handleRechazar = (id) => {
+    onRechazar(id, motivo)
+    setMotivoId(null)
+    setMotivo('')
+  }
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-lg font-bold text-gray-800">Propuestas de Cápsulas KAM</h2>
+        {pendientes > 0 && (
+          <span className="bg-yellow-100 text-yellow-700 text-xs font-bold px-3 py-1.5 rounded-full border border-yellow-200">
+            ⏳ {pendientes} pendiente{pendientes > 1 ? 's' : ''}
+          </span>
+        )}
+      </div>
+
+      <div className="flex bg-gray-100 rounded-xl p-1 mb-4 gap-1">
+        {[
+          { id: 'pendiente', label: `⏳ Pendientes (${propuestas.filter(p=>p.estado==='pendiente').length})` },
+          { id: 'aprobada', label: `✅ Aprobadas` },
+          { id: 'rechazada', label: `❌ Rechazadas` },
+        ].map(t => (
+          <button key={t.id} onClick={() => setTab(t.id)}
+            className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-all
+              ${tab === t.id ? 'bg-white text-pibox-purple shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {filtradas.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-gray-100 p-10 text-center text-gray-400 text-sm">
+          Sin propuestas en esta categoría.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {filtradas.map(p => (
+            <div key={p.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <div className="flex items-start gap-3">
+                  <span className="text-2xl">{p.emoji}</span>
+                  <div>
+                    <p className="font-bold text-gray-800">{p.titulo}</p>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      Por <span className="font-semibold text-pibox-purple">{p.autorNombre}</span> · {p.fecha}
+                      {p.categoria && <span className="ml-2 bg-purple-100 text-purple-600 px-2 py-0.5 rounded-full">{p.categoria}</span>}
+                    </p>
+                  </div>
+                </div>
+                <button onClick={() => onEliminar(p.id)} className="p-1.5 hover:bg-red-50 rounded-lg flex-shrink-0">
+                  <Trash2 size={14} className="text-red-400" />
+                </button>
+              </div>
+
+              <p className="text-sm text-gray-600 bg-gray-50 rounded-xl p-4 leading-relaxed mb-4">
+                {p.contenido}
+              </p>
+
+              {p.estado === 'pendiente' && (
+                <>
+                  {motivoId === p.id ? (
+                    <div className="space-y-2">
+                      <input value={motivo} onChange={e => setMotivo(e.target.value)}
+                        placeholder="Motivo del rechazo (opcional)..."
+                        className="w-full border-2 border-red-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-red-400" />
+                      <div className="flex gap-2">
+                        <button onClick={() => handleRechazar(p.id)}
+                          className="flex-1 bg-red-500 text-white font-bold py-2 rounded-xl text-sm hover:bg-red-600 transition-all">
+                          Confirmar rechazo
+                        </button>
+                        <button onClick={() => setMotivoId(null)}
+                          className="px-4 py-2 border-2 border-gray-200 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-50">
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex gap-3">
+                      <button onClick={() => onAprobar(p.id)}
+                        className="flex-1 flex items-center justify-center gap-2 bg-green-500 text-white font-bold py-2.5 rounded-xl hover:bg-green-600 transition-all text-sm">
+                        <ThumbsUp size={15} /> Aprobar · +{puntosBonus} pts al KAM
+                      </button>
+                      <button onClick={() => setMotivoId(p.id)}
+                        className="flex-1 flex items-center justify-center gap-2 bg-gray-100 text-gray-600 font-bold py-2.5 rounded-xl hover:bg-gray-200 transition-all text-sm">
+                        <ThumbsDown size={15} /> Rechazar
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {p.estado === 'aprobada' && (
+                <div className="flex items-center gap-2 text-green-600 text-sm font-semibold">
+                  <CheckCircle size={16} /> Aprobada · +{puntosBonus} pts acreditados a {p.autorNombre.split(' ')[0]}
+                </div>
+              )}
+
+              {p.estado === 'rechazada' && p.motivo && (
+                <p className="text-sm text-red-500">Motivo: {p.motivo}</p>
+              )}
+            </div>
           ))}
         </div>
       )}

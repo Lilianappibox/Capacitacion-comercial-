@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect } from 'react'
 import { eliminarArchivo } from '../utils/fileStorage'
 import { RANKING_INICIAL, getNivel, MODULES, GUIONES, TRIVIA_PREGUNTAS, CAPSULAS, HERRAMIENTAS_COMERCIALES } from '../data/content'
 import { USUARIOS_INICIALES } from '../data/usuarios'
+import { fsSet, fsListen } from '../firebase'
 
 const AppContext = createContext(null)
 
@@ -82,16 +83,13 @@ function getMesActual() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
-function checkResetMensual(usuarios, ranking) {
+function checkResetMensual(usuarios, ranking, historialPrev, setHistorialFn) {
   const mesActual = getMesActual()
   const ultimoReset = localStorage.getItem('pibox-ultimo-reset')
   if (ultimoReset === mesActual) return { resetHecho: false }
 
-  // Guardar historial del mes anterior
-  const historialPrev = JSON.parse(localStorage.getItem('pibox-historial') || '[]')
   const mesAnterior = ultimoReset || mesActual
 
-  // Snapshot de puntos actuales de todos los usuarios
   const snapshot = usuarios.map(u => ({
     email: u.email,
     nombre: u.nombre,
@@ -100,11 +98,11 @@ function checkResetMensual(usuarios, ranking) {
   })).filter(u => u.puntos > 0)
 
   if (snapshot.length > 0) {
-    historialPrev.unshift({ mes: mesAnterior, usuarios: snapshot })
-    localStorage.setItem('pibox-historial', JSON.stringify(historialPrev))
+    const nuevoHistorial = [{ mes: mesAnterior, usuarios: snapshot }, ...historialPrev]
+    fsSet('historial', nuevoHistorial)
+    if (setHistorialFn) setHistorialFn(nuevoHistorial)
   }
 
-  // Resetear puntos de todos los usuarios
   usuarios.forEach(u => {
     localStorage.setItem(`pibox-puntos-${u.email}`, '0')
     localStorage.removeItem(`pibox-progreso-${u.email}`)
@@ -112,9 +110,8 @@ function checkResetMensual(usuarios, ranking) {
     localStorage.removeItem(`pibox-procesos-progreso-${u.email}`)
   })
 
-  // Resetear ranking a 0 puntos
   const nuevoRanking = ranking.map(r => ({ ...r, puntos: 0, completados: 0 }))
-  localStorage.setItem('pibox-ranking', JSON.stringify(nuevoRanking))
+  fsSet('ranking', nuevoRanking)
   localStorage.setItem('pibox-ultimo-reset', mesActual)
 
   return { resetHecho: true, nuevoRanking }
@@ -135,13 +132,8 @@ export function AppProvider({ children }) {
     const usuariosActuales = getUsuarios()
     const saved = localStorage.getItem('pibox-ranking')
     const rankingActual = saved ? JSON.parse(saved) : RANKING_INICIAL
-    // Verificar reset mensual al iniciar
-    const { resetHecho, nuevoRanking } = checkResetMensual(usuariosActuales, rankingActual)
-    if (resetHecho) {
-      setHistorial(JSON.parse(localStorage.getItem('pibox-historial') || '[]'))
-      return nuevoRanking
-    }
-    return rankingActual
+    const { resetHecho, nuevoRanking } = checkResetMensual(usuariosActuales, rankingActual, [], null)
+    return resetHecho ? nuevoRanking : rankingActual
   })
   const [biblioteca, setBiblioteca] = useState(() => {
     const saved = localStorage.getItem('pibox-biblioteca')
@@ -161,6 +153,7 @@ export function AppProvider({ children }) {
   const [trivia, setTrivia] = useState(() => parseSafe('pibox-trivia', TRIVIA_PREGUNTAS))
   const [capsulas, setCapsulas] = useState(() => parseSafe('pibox-capsulas', CAPSULAS))
   const [herramientas, setHerramientas] = useState(() => parseSafe('pibox-herramientas', HERRAMIENTAS_COMERCIALES))
+  const [propuestas, setPropuestas] = useState(() => parseSafe('pibox-propuestas', []))
 
   // Limpiar admins del ranking al iniciar
   useEffect(() => {
@@ -194,17 +187,19 @@ export function AppProvider({ children }) {
     if (usuario) localStorage.setItem(`pibox-puntos-${usuario.email}`, String(puntosTotales))
   }, [puntosTotales])
 
-  useEffect(() => {
-    localStorage.setItem('pibox-ranking', JSON.stringify(ranking))
-  }, [ranking])
-
-  useEffect(() => {
-    localStorage.setItem('pibox-biblioteca', JSON.stringify(biblioteca))
-  }, [biblioteca])
-
-  useEffect(() => {
-    localStorage.setItem('pibox-usuarios', JSON.stringify(usuarios))
-  }, [usuarios])
+  // ── Sincronización Firestore (tiempo real) ──────────────────────────────
+  useEffect(() => fsListen('ranking', RANKING_INICIAL, setRanking), [])
+  useEffect(() => fsListen('biblioteca', BIBLIOTECA_INICIAL, setBiblioteca), [])
+  useEffect(() => fsListen('usuarios', USUARIOS_INICIALES, setUsuarios), [])
+  useEffect(() => fsListen('modulos', MODULES, setModulos), [])
+  useEffect(() => fsListen('guiones', GUIONES, setGuiones), [])
+  useEffect(() => fsListen('trivia', TRIVIA_PREGUNTAS, setTrivia), [])
+  useEffect(() => fsListen('capsulas', CAPSULAS, setCapsulas), [])
+  useEffect(() => fsListen('herramientas', HERRAMIENTAS_COMERCIALES, setHerramientas), [])
+  useEffect(() => fsListen('propuestas', [], setPropuestas), [])
+  useEffect(() => fsListen('actualizaciones', [], setActualizaciones), [])
+  useEffect(() => fsListen('flujos', FLUJOS_INICIALES, setFlujos), [])
+  useEffect(() => fsListen('historial', [], setHistorial), [])
 
   const login = (email, password) => {
     const encontrado = usuarios.find(
@@ -242,83 +237,126 @@ export function AppProvider({ children }) {
     return nuevosPuntos
   }
 
-  const actualizarRanking = (u, pts, modulos) => {
+  const actualizarRanking = (u, pts, mods) => {
     if (!u || u.rol === 'admin') return
     setRanking(prev => {
       const lista = [...prev]
       const idx = lista.findIndex(r => r.email === u.email)
       if (idx >= 0) {
-        lista[idx] = { ...lista[idx], puntos: lista[idx].puntos + pts, completados: (lista[idx].completados || 0) + modulos }
+        lista[idx] = { ...lista[idx], puntos: lista[idx].puntos + pts, completados: (lista[idx].completados || 0) + mods }
       } else {
-        lista.push({ nombre: u.nombre, email: u.email, puntos: pts, nivel: getNivel(pts).nombre, completados: modulos })
+        lista.push({ nombre: u.nombre, email: u.email, puntos: pts, nivel: getNivel(pts).nombre, completados: mods })
       }
-      return lista.filter(r => r.rol !== 'admin').sort((a, b) => b.puntos - a.puntos)
+      const next = lista.filter(r => r.rol !== 'admin').sort((a, b) => b.puntos - a.puntos)
+      fsSet('ranking', next)
+      return next
     })
   }
 
-  useEffect(() => { localStorage.setItem('pibox-flujos', JSON.stringify(flujos)) }, [flujos])
+  // Los datos compartidos se persisten en Firestore (ver fsListen / fsSet en cada CRUD)
 
-  useEffect(() => { localStorage.setItem('pibox-actualizaciones', JSON.stringify(actualizaciones)) }, [actualizaciones])
-  useEffect(() => { localStorage.setItem('pibox-modulos', JSON.stringify(modulos)) }, [modulos])
-  useEffect(() => { localStorage.setItem('pibox-guiones', JSON.stringify(guiones)) }, [guiones])
-  useEffect(() => { localStorage.setItem('pibox-trivia', JSON.stringify(trivia)) }, [trivia])
-  useEffect(() => { localStorage.setItem('pibox-capsulas', JSON.stringify(capsulas)) }, [capsulas])
-  useEffect(() => { localStorage.setItem('pibox-herramientas', JSON.stringify(herramientas)) }, [herramientas])
-
-  // CRUD contenido
-  const crudContent = (setter) => ({
-    agregar: (item) => setter(prev => [...prev, { ...item, id: Date.now() }]),
-    editar: (id, datos) => setter(prev => prev.map(i => i.id === id ? { ...i, ...datos } : i)),
-    eliminar: (id) => setter(prev => prev.filter(i => i.id !== id)),
+  // CRUD contenido con sync a Firestore
+  const crudContent = (setter, fsKey) => ({
+    agregar: (item) => setter(prev => { const next = [...prev, { ...item, id: Date.now() }]; fsSet(fsKey, next); return next }),
+    editar: (id, datos) => setter(prev => { const next = prev.map(i => i.id === id ? { ...i, ...datos } : i); fsSet(fsKey, next); return next }),
+    eliminar: (id) => setter(prev => { const next = prev.filter(i => i.id !== id); fsSet(fsKey, next); return next }),
   })
-  const crudModulos = crudContent(setModulos)
-  const crudGuiones = crudContent(setGuiones)
-  const crudTrivia = crudContent(setTrivia)
-  const crudCapsulas = crudContent(setCapsulas)
+  const crudModulos = crudContent(setModulos, 'modulos')
+  const crudGuiones = crudContent(setGuiones, 'guiones')
+  const crudTrivia = crudContent(setTrivia, 'trivia')
+  const crudCapsulas = crudContent(setCapsulas, 'capsulas')
 
   const editarHerramienta = (tipo, id, datos) =>
-    setHerramientas(prev => ({ ...prev, [tipo]: prev[tipo].map(i => i.id === id ? { ...i, ...datos } : i) }))
+    setHerramientas(prev => { const next = { ...prev, [tipo]: prev[tipo].map(i => i.id === id ? { ...i, ...datos } : i) }; fsSet('herramientas', next); return next })
   const agregarHerramienta = (tipo, item) =>
-    setHerramientas(prev => ({ ...prev, [tipo]: [...prev[tipo], { ...item, id: Date.now() }] }))
+    setHerramientas(prev => { const next = { ...prev, [tipo]: [...prev[tipo], { ...item, id: Date.now() }] }; fsSet('herramientas', next); return next })
   const eliminarHerramienta = (tipo, id) =>
-    setHerramientas(prev => ({ ...prev, [tipo]: prev[tipo].filter(i => i.id !== id) }))
+    setHerramientas(prev => { const next = { ...prev, [tipo]: prev[tipo].filter(i => i.id !== id) }; fsSet('herramientas', next); return next })
 
-  const agregarActualizacion = (datos) => setActualizaciones(prev => [{ ...datos, id: Date.now() }, ...prev])
-  const editarActualizacion = (id, datos) => setActualizaciones(prev => prev.map(a => a.id === id ? { ...a, ...datos } : a))
+  const agregarActualizacion = (datos) => setActualizaciones(prev => { const next = [{ ...datos, id: Date.now() }, ...prev]; fsSet('actualizaciones', next); return next })
+  const editarActualizacion = (id, datos) => setActualizaciones(prev => { const next = prev.map(a => a.id === id ? { ...a, ...datos } : a); fsSet('actualizaciones', next); return next })
   const eliminarActualizacion = (id) => {
     eliminarArchivo(`img-${id}`).catch(() => {})
     eliminarArchivo(`doc-${id}`).catch(() => {})
-    setActualizaciones(prev => prev.filter(a => a.id !== id))
+    setActualizaciones(prev => { const next = prev.filter(a => a.id !== id); fsSet('actualizaciones', next); return next })
   }
 
-  const agregarFlujo = (datos) => setFlujos(prev => [{ ...datos, id: Date.now() }, ...prev])
-  const editarFlujo = (id, datos) => setFlujos(prev => prev.map(f => f.id === id ? { ...f, ...datos } : f))
-  const eliminarFlujo = (id) => setFlujos(prev => prev.filter(f => f.id !== id))
+  const agregarFlujo = (datos) => setFlujos(prev => { const next = [{ ...datos, id: Date.now() }, ...prev]; fsSet('flujos', next); return next })
+  const editarFlujo = (id, datos) => setFlujos(prev => { const next = prev.map(f => f.id === id ? { ...f, ...datos } : f); fsSet('flujos', next); return next })
+  const eliminarFlujo = (id) => setFlujos(prev => { const next = prev.filter(f => f.id !== id); fsSet('flujos', next); return next })
 
-  const agregarDocumento = (doc) => setBiblioteca(prev => [doc, ...prev])
+  const PUNTOS_CAPSULA_BONUS = 75
+
+  const enviarPropuesta = (datos) => {
+    const nueva = {
+      ...datos,
+      id: Date.now(),
+      autorEmail: usuario.email,
+      autorNombre: usuario.nombre,
+      fecha: new Date().toISOString().split('T')[0],
+      estado: 'pendiente',
+    }
+    setPropuestas(prev => { const next = [nueva, ...prev]; fsSet('propuestas', next); return next })
+  }
+
+  const aprobarPropuesta = (id) => {
+    setPropuestas(prev => {
+      const next = prev.map(p => {
+        if (p.id !== id) return p
+        // Agregar cápsula al contenido de la plataforma
+        setCapsulas(caps => {
+          const nextCaps = [...caps, { id: Date.now(), titulo: p.titulo, dato: p.contenido, categoria: p.categoria || 'Aporte KAM', emoji: p.emoji || '⚡' }]
+          fsSet('capsulas', nextCaps)
+          return nextCaps
+        })
+        // Sumar puntos bonus al KAM autor en localStorage + ranking
+        const puntosActuales = parseInt(localStorage.getItem(`pibox-puntos-${p.autorEmail}`) || '0')
+        localStorage.setItem(`pibox-puntos-${p.autorEmail}`, String(puntosActuales + PUNTOS_CAPSULA_BONUS))
+        setRanking(prev => {
+          const lista = [...prev]
+          const idx = lista.findIndex(r => r.email === p.autorEmail)
+          if (idx >= 0) lista[idx] = { ...lista[idx], puntos: lista[idx].puntos + PUNTOS_CAPSULA_BONUS }
+          else lista.push({ nombre: p.autorNombre, email: p.autorEmail, puntos: PUNTOS_CAPSULA_BONUS, completados: 0 })
+          const sorted = lista.sort((a, b) => b.puntos - a.puntos)
+          fsSet('ranking', sorted)
+          return sorted
+        })
+        return { ...p, estado: 'aprobada' }
+      })
+      fsSet('propuestas', next)
+      return next
+    })
+  }
+
+  const rechazarPropuesta = (id, motivo = '') => {
+    setPropuestas(prev => { const next = prev.map(p => p.id === id ? { ...p, estado: 'rechazada', motivo } : p); fsSet('propuestas', next); return next })
+  }
+
+  const eliminarPropuesta = (id) => setPropuestas(prev => { const next = prev.filter(p => p.id !== id); fsSet('propuestas', next); return next })
+
+  const agregarDocumento = (docData) => setBiblioteca(prev => { const next = [docData, ...prev]; fsSet('biblioteca', next); return next })
   const eliminarDocumento = (id) => {
     eliminarArchivo(id).catch(() => {})
-    setBiblioteca(prev => prev.filter(d => d.id !== id))
+    setBiblioteca(prev => { const next = prev.filter(d => d.id !== id); fsSet('biblioteca', next); return next })
   }
 
   // Gestión de usuarios (solo admin)
   const agregarUsuario = (datos) => {
     const nuevo = { ...datos, id: Date.now(), activo: true }
-    setUsuarios(prev => [...prev, nuevo])
+    setUsuarios(prev => { const next = [...prev, nuevo]; fsSet('usuarios', next); return next })
   }
 
   const editarUsuario = (id, cambios) => {
-    setUsuarios(prev => prev.map(u => u.id === id ? { ...u, ...cambios } : u))
-    // Si se edita el usuario actual, actualizar sesión
+    setUsuarios(prev => { const next = prev.map(u => u.id === id ? { ...u, ...cambios } : u); fsSet('usuarios', next); return next })
     if (usuario?.id === id) setUsuario(prev => ({ ...prev, ...cambios }))
   }
 
   const eliminarUsuario = (id) => {
-    setUsuarios(prev => prev.filter(u => u.id !== id))
+    setUsuarios(prev => { const next = prev.filter(u => u.id !== id); fsSet('usuarios', next); return next })
   }
 
   const cambiarPassword = (id, nuevaPassword) => {
-    setUsuarios(prev => prev.map(u => u.id === id ? { ...u, password: nuevaPassword } : u))
+    setUsuarios(prev => { const next = prev.map(u => u.id === id ? { ...u, password: nuevaPassword } : u); fsSet('usuarios', next); return next })
   }
 
   return (
@@ -336,6 +374,8 @@ export function AppProvider({ children }) {
       trivia, setTrivia,
       capsulas, setCapsulas,
       herramientas, editarHerramienta, agregarHerramienta, eliminarHerramienta, setHerramientas,
+      propuestas, enviarPropuesta, aprobarPropuesta, rechazarPropuesta, eliminarPropuesta,
+      PUNTOS_CAPSULA_BONUS: 75,
       nivel: getNivel(puntosTotales),
     }}>
       {children}
