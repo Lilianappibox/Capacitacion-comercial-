@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext'
-import { Plus, Trash2, Users, BookOpen, FileText, Settings, Upload, CheckCircle, Edit2, X, Clock, ThumbsUp, ThumbsDown } from 'lucide-react'
+import { Plus, Trash2, Users, BookOpen, FileText, Settings, Upload, CheckCircle, Edit2, X, Clock, ThumbsUp, ThumbsDown, CalendarRange, RotateCcw } from 'lucide-react'
 import { guardarArchivo } from '../utils/fileStorage'
 
 const FORM_INICIAL = { nombre: '', tipo: 'PDF', categoria: 'Servicios', descripcion: '', fecha: new Date().toISOString().split('T')[0] }
@@ -14,6 +14,7 @@ export default function Admin() {
     capsulas, setCapsulas,
     herramientas, agregarHerramienta, editarHerramienta, eliminarHerramienta,
     propuestas, aprobarPropuesta, rechazarPropuesta, eliminarPropuesta, PUNTOS_CAPSULA_BONUS,
+    periodo, configurarPeriodo, resetearPeriodo,
   } = useApp()
 
   const crudItem = (setter) => ({
@@ -32,6 +33,9 @@ export default function Admin() {
   const [formKAM, setFormKAM] = useState({ nombre: '', puntos: 0 })
   const [toast, setToast] = useState('')
   const [rankingPendiente, setRankingPendiente] = useState(null)
+  const hoy = new Date().toISOString().split('T')[0]
+  const [formPeriodo, setFormPeriodo] = useState({ nombre: '', inicio: hoy, fin: '' })
+  const [confirmResetPeriodo, setConfirmResetPeriodo] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
 
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 3000) }
@@ -313,33 +317,78 @@ export default function Admin() {
       )}
 
       {tab === 'ranking' && (
-        <div>
-          {/* Agregar KAM */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-4">
-            <h2 className="font-bold text-gray-800 mb-4">Agregar KAM al ranking</h2>
-            <div className="flex gap-3">
-              <input
-                type="text"
-                value={formKAM.nombre}
-                onChange={e => setFormKAM({ ...formKAM, nombre: e.target.value })}
-                placeholder="Nombre del KAM"
-                className="flex-1 border-2 border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-pibox-orange"
-              />
-              <input
-                type="number"
-                value={formKAM.puntos}
-                onChange={e => setFormKAM({ ...formKAM, puntos: e.target.value })}
-                placeholder="Puntos"
-                className="w-24 border-2 border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-pibox-orange"
-              />
-              <button onClick={agregarKAM} className="bg-pibox-purple text-white font-bold px-4 py-2.5 rounded-xl hover:bg-pibox-purple-dark transition-all">
-                <Plus size={18} />
+        <div className="space-y-4">
+
+          {/* ── Período de acumulación ─────────────────────────────── */}
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+            <div className="flex items-center gap-2 mb-4">
+              <CalendarRange size={18} className="text-pibox-purple" />
+              <h2 className="font-bold text-gray-800">Período de acumulación</h2>
+            </div>
+
+            {/* Estado del período activo */}
+            {periodo?.activo && periodo.inicio && periodo.fin ? (
+              <div className="bg-green-50 border border-green-200 rounded-xl p-4 mb-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div>
+                    <p className="font-bold text-green-700 text-sm">
+                      {periodo.nombre || 'Período activo'}
+                    </p>
+                    <p className="text-xs text-green-600 mt-0.5">
+                      {periodo.inicio} → {periodo.fin}
+                      {new Date().toISOString().split('T')[0] > periodo.fin
+                        ? ' · ⚠️ Período vencido'
+                        : ` · ${Math.max(0, Math.ceil((new Date(periodo.fin) - new Date()) / 86400000))} días restantes`}
+                    </p>
+                  </div>
+                  <span className="bg-green-100 text-green-700 text-xs font-bold px-3 py-1 rounded-full">● Activo</span>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 mb-4 text-sm text-gray-500 text-center">
+                Sin período activo — los puntos acumulados no se resetearán automáticamente.
+              </div>
+            )}
+
+            {/* Formulario nuevo período */}
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1">Nombre del período</label>
+                <input value={formPeriodo.nombre}
+                  onChange={e => setFormPeriodo(p => ({ ...p, nombre: e.target.value }))}
+                  placeholder="ej: Primer trimestre 2026"
+                  className="w-full border-2 border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-pibox-purple" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-500 mb-1">Fecha inicio</label>
+                  <input type="date" value={formPeriodo.inicio}
+                    onChange={e => setFormPeriodo(p => ({ ...p, inicio: e.target.value }))}
+                    className="w-full border-2 border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-pibox-purple" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-500 mb-1">Fecha fin</label>
+                  <input type="date" value={formPeriodo.fin}
+                    onChange={e => setFormPeriodo(p => ({ ...p, fin: e.target.value }))}
+                    min={formPeriodo.inicio}
+                    className="w-full border-2 border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-pibox-purple" />
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  if (!formPeriodo.inicio || !formPeriodo.fin) return
+                  configurarPeriodo(formPeriodo.inicio, formPeriodo.fin, formPeriodo.nombre)
+                  showToast('Período guardado')
+                }}
+                disabled={!formPeriodo.inicio || !formPeriodo.fin}
+                className="w-full bg-pibox-purple text-white font-bold py-2.5 rounded-xl hover:bg-pibox-purple-dark disabled:opacity-40 transition-all text-sm">
+                Activar período
               </button>
             </div>
           </div>
 
-          {/* Lista ranking */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden mb-4">
+          {/* ── Lista ranking ──────────────────────────────────────── */}
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
               <h2 className="font-bold text-gray-800">KAMs en el ranking</h2>
               {rankingPendiente && (
@@ -348,7 +397,7 @@ export default function Admin() {
             </div>
             <div className="divide-y divide-gray-50">
               {(rankingPendiente || ranking).map((r, i) => (
-                <div key={r.nombre} className={`flex items-center gap-4 px-5 py-3 ${rankingPendiente ? 'opacity-60' : ''}`}>
+                <div key={r.email || r.nombre} className={`flex items-center gap-4 px-5 py-3 ${rankingPendiente ? 'opacity-60' : ''}`}>
                   <span className="w-6 text-center font-bold text-gray-500 text-sm">#{i + 1}</span>
                   <div className="flex-1">
                     <p className="font-semibold text-sm text-gray-800">{r.nombre}</p>
@@ -359,40 +408,44 @@ export default function Admin() {
                   </button>
                 </div>
               ))}
+              {(rankingPendiente || ranking).length === 0 && (
+                <p className="px-5 py-8 text-center text-sm text-gray-400">Sin KAMs en el ranking aún.</p>
+              )}
             </div>
 
-            {/* Botones guardar/cancelar tras eliminar */}
             {rankingPendiente && (
               <div className="px-5 py-4 border-t border-orange-100 bg-orange-50 flex gap-3">
                 <button onClick={guardarCambiosRanking}
-                  className="flex-1 bg-pibox-purple text-white font-bold py-2.5 rounded-xl hover:bg-pibox-purple-dark transition-all text-sm">
+                  className="flex-1 bg-pibox-purple text-white font-bold py-2.5 rounded-xl text-sm">
                   Guardar cambios
                 </button>
                 <button onClick={cancelarCambiosRanking}
-                  className="px-4 py-2.5 border-2 border-gray-200 rounded-xl text-sm font-semibold text-gray-600 hover:bg-white">
+                  className="px-4 py-2.5 border-2 border-gray-200 rounded-xl text-sm font-semibold text-gray-600">
                   Cancelar
                 </button>
               </div>
             )}
           </div>
 
-          {/* Resetear puntos */}
-          {!confirmReset ? (
-            <button onClick={() => setConfirmReset(true)}
+          {/* ── Resetear manualmente ───────────────────────────────── */}
+          {!confirmResetPeriodo ? (
+            <button onClick={() => setConfirmResetPeriodo(true)}
               className="w-full flex items-center justify-center gap-2 border-2 border-red-200 text-red-500 font-bold py-3 rounded-2xl hover:bg-red-50 transition-all text-sm">
-              🔄 Resetear todos los puntos a 0
+              <RotateCcw size={15} /> Cerrar período y resetear puntos a 0
             </button>
           ) : (
             <div className="bg-red-50 border-2 border-red-200 rounded-2xl p-5">
-              <p className="font-bold text-red-700 mb-1">¿Confirmar reseteo?</p>
-              <p className="text-sm text-red-500 mb-4">Todos los puntos y módulos completados quedarán en 0. Esta acción no se puede deshacer.</p>
+              <p className="font-bold text-red-700 mb-1">¿Cerrar el período y resetear?</p>
+              <p className="text-sm text-red-500 mb-4">
+                Los puntos actuales se guardarán en el historial y luego todos quedarán en 0.
+              </p>
               <div className="flex gap-3">
-                <button onClick={resetearPuntos}
+                <button onClick={() => { resetearPeriodo(); setConfirmResetPeriodo(false); showToast('Período cerrado') }}
                   className="flex-1 bg-red-500 text-white font-bold py-2.5 rounded-xl hover:bg-red-600 transition-all text-sm">
-                  Sí, resetear todo
+                  Sí, cerrar y resetear
                 </button>
-                <button onClick={() => setConfirmReset(false)}
-                  className="flex-1 border-2 border-gray-200 text-gray-600 font-bold py-2.5 rounded-xl hover:bg-white transition-all text-sm">
+                <button onClick={() => setConfirmResetPeriodo(false)}
+                  className="flex-1 border-2 border-gray-200 text-gray-600 font-bold py-2.5 rounded-xl text-sm">
                   Cancelar
                 </button>
               </div>

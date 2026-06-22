@@ -125,16 +125,11 @@ export function AppProvider({ children }) {
   const [usuarios, setUsuarios] = useState(getUsuarios)
   const [progreso, setProgreso] = useState({})
   const [puntosTotales, setPuntosTotales] = useState(0)
-  const [historial, setHistorial] = useState(() =>
-    JSON.parse(localStorage.getItem('pibox-historial') || '[]')
-  )
-  const [ranking, setRanking] = useState(() => {
-    const usuariosActuales = getUsuarios()
-    const saved = localStorage.getItem('pibox-ranking')
-    const rankingActual = saved ? JSON.parse(saved) : RANKING_INICIAL
-    const { resetHecho, nuevoRanking } = checkResetMensual(usuariosActuales, rankingActual, [], null)
-    return resetHecho ? nuevoRanking : rankingActual
-  })
+  const [historial, setHistorial] = useState([])
+  // Ranking arranca vacío — Firestore lo puebla al conectar
+  const [ranking, setRanking] = useState([])
+  const PERIODO_DEFAULT = { nombre: '', inicio: '', fin: '', activo: false }
+  const [periodo, setPeriodo] = useState(PERIODO_DEFAULT)
   const [biblioteca, setBiblioteca] = useState(() => {
     const saved = localStorage.getItem('pibox-biblioteca')
     return saved ? JSON.parse(saved) : BIBLIOTECA_INICIAL
@@ -155,21 +150,21 @@ export function AppProvider({ children }) {
   const [herramientas, setHerramientas] = useState(() => parseSafe('pibox-herramientas', HERRAMIENTAS_COMERCIALES))
   const [propuestas, setPropuestas] = useState(() => parseSafe('pibox-propuestas', []))
 
-  // Limpiar admins del ranking al iniciar
-  useEffect(() => {
-    setRanking(prev => prev.filter(r => {
-      const u = usuarios.find(u => u.email === r.email)
-      return !u || u.rol !== 'admin'
-    }))
-  }, [])
-
-  // Cargar datos del usuario al iniciar sesión
+  // Cargar progreso del usuario al iniciar sesión
   useEffect(() => {
     if (usuario && usuario.rol !== 'admin') {
       setProgreso(getProgresoUsuario(usuario.email))
-      setPuntosTotales(getPuntosUsuario(usuario.email))
     }
   }, [usuario?.email])
+
+  // Sincronizar puntosTotales desde Firestore ranking (fuente de verdad)
+  useEffect(() => {
+    if (!usuario || usuario.rol === 'admin') return
+    const entry = ranking.find(r => r.email === usuario.email)
+    if (entry !== undefined) {
+      setPuntosTotales(entry?.puntos ?? 0)
+    }
+  }, [ranking, usuario?.email])
 
   useEffect(() => {
     if (usuario) {
@@ -183,12 +178,36 @@ export function AppProvider({ children }) {
     if (usuario) localStorage.setItem(`pibox-progreso-${usuario.email}`, JSON.stringify(progreso))
   }, [progreso])
 
+  // Verificar si el período de acumulación terminó
   useEffect(() => {
-    if (usuario) localStorage.setItem(`pibox-puntos-${usuario.email}`, String(puntosTotales))
-  }, [puntosTotales])
+    if (!periodo.activo || !periodo.fin) return
+    const hoy = new Date().toISOString().split('T')[0]
+    if (hoy > periodo.fin) {
+      // Guardar historial del período terminado
+      const snapshot = ranking.filter(r => r.puntos > 0).map(r => ({
+        email: r.email, nombre: r.nombre, puntos: r.puntos, completados: r.completados || 0,
+      }))
+      if (snapshot.length > 0) {
+        setHistorial(prev => {
+          const nuevo = [{ mes: periodo.nombre || periodo.fin, usuarios: snapshot }, ...prev]
+          fsSet('historial', nuevo)
+          return nuevo
+        })
+      }
+      // Resetear ranking
+      const reseteado = ranking.map(r => ({ ...r, puntos: 0, completados: 0 }))
+      setRanking(reseteado)
+      fsSet('ranking', reseteado)
+      // Desactivar período
+      const periodoTerminado = { ...periodo, activo: false }
+      setPeriodo(periodoTerminado)
+      fsSet('periodo', periodoTerminado)
+    }
+  }, [periodo])
 
   // ── Sincronización Firestore (tiempo real) ──────────────────────────────
-  useEffect(() => fsListen('ranking', RANKING_INICIAL, setRanking), [])
+  useEffect(() => fsListen('ranking', [], setRanking), [])
+  useEffect(() => fsListen('periodo', PERIODO_DEFAULT, setPeriodo), [])
   useEffect(() => fsListen('biblioteca', BIBLIOTECA_INICIAL, setBiblioteca), [])
   useEffect(() => fsListen('usuarios', USUARIOS_INICIALES, setUsuarios), [])
   useEffect(() => fsListen('modulos', MODULES, setModulos), [])
@@ -223,18 +242,13 @@ export function AppProvider({ children }) {
     if (progreso[moduloId]) return
     const nuevoProg = { ...progreso, [moduloId]: { completado: true, fecha: new Date().toISOString() } }
     setProgreso(nuevoProg)
-    const nuevosPuntos = puntosTotales + puntosGanados
-    setPuntosTotales(nuevosPuntos)
     actualizarRanking(usuario, puntosGanados, 1)
-    return nuevosPuntos
   }
 
   const sumarPuntos = (pts) => {
     if (usuario?.rol === 'admin') return 0
-    const nuevosPuntos = puntosTotales + pts
-    setPuntosTotales(nuevosPuntos)
     actualizarRanking(usuario, pts, 0)
-    return nuevosPuntos
+    return pts
   }
 
   const actualizarRanking = (u, pts, mods) => {
@@ -364,12 +378,36 @@ export function AppProvider({ children }) {
     fsSet('ranking', nuevoRanking)
   }
 
+  const configurarPeriodo = (inicio, fin, nombre = '') => {
+    const nuevo = { inicio, fin, nombre, activo: true }
+    setPeriodo(nuevo)
+    fsSet('periodo', nuevo)
+  }
+
+  const resetearPeriodo = () => {
+    const snapshot = ranking.filter(r => r.puntos > 0)
+    if (snapshot.length > 0) {
+      setHistorial(prev => {
+        const nuevo = [{ mes: periodo.nombre || `${periodo.inicio} → ${periodo.fin}`, usuarios: snapshot }, ...prev]
+        fsSet('historial', nuevo)
+        return nuevo
+      })
+    }
+    const reseteado = ranking.map(r => ({ ...r, puntos: 0, completados: 0 }))
+    updateRanking(reseteado)
+    const periodoTerminado = { ...periodo, activo: false }
+    setPeriodo(periodoTerminado)
+    fsSet('periodo', periodoTerminado)
+    usuarios.forEach(u => localStorage.removeItem(`pibox-progreso-${u.email}`))
+  }
+
   return (
     <AppContext.Provider value={{
       usuario, isAdmin, login, logout,
       usuarios, agregarUsuario, editarUsuario, eliminarUsuario, cambiarPassword,
       progreso, puntosTotales, completarModulo, sumarPuntos,
       historial, mesActual: getMesActual(),
+      periodo, configurarPeriodo, resetearPeriodo,
       ranking, setRanking: updateRanking,
       biblioteca, agregarDocumento, eliminarDocumento,
       flujos, agregarFlujo, editarFlujo, eliminarFlujo,
