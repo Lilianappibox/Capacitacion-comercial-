@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { useApp } from '../context/AppContext'
-import { CheckCircle, RotateCcw } from 'lucide-react'
+import { CheckCircle, RotateCcw, Flag } from 'lucide-react'
 
 // ── Diseño del crucigrama ──────────────────────────────────────────────────
 // Grid: 11 filas × 15 columnas
@@ -75,6 +75,7 @@ export default function Crucigrama({ onBack }) {
   const [checked, setChecked] = useState(false)
   const [resultado, setResultado] = useState(null)
   const [terminado, setTerminado] = useState(false)
+  const [revelado, setRevelado] = useState(false)
   const [pts, setPts] = useState(0)
   const refs = useRef({})
 
@@ -156,22 +157,37 @@ export default function Crucigrama({ onBack }) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { setSelDir('V'); e.preventDefault() }
   }
 
-  const verificar = () => {
+  const calcResultado = () => {
     let correctas = 0
     UNIQUE_CELLS.forEach(k => {
       const [r, c] = k.split(',').map(Number)
       if (inp[k] === GRID[r][c].answer) correctas++
     })
-    const total = UNIQUE_CELLS.size
-    const pctCorr = correctas / total
+    return { correctas, total: UNIQUE_CELLS.size }
+  }
+
+  const verificar = () => {
+    const res = calcResultado()
+    const pctCorr = res.correctas / res.total
     const puntosCalc = Math.round(pctCorr * 90)
     setChecked(true)
-    setResultado({ correctas, total })
+    setResultado(res)
     if (pctCorr === 1) {
       sumarPuntos(puntosCalc)
       setPts(puntosCalc)
       setTimeout(() => setTerminado(true), 800)
     }
+  }
+
+  const terminar = () => {
+    const res = calcResultado()
+    const puntosCalc = Math.round((res.correctas / res.total) * 90)
+    sumarPuntos(puntosCalc)
+    setPts(puntosCalc)
+    setResultado(res)
+    setChecked(true)
+    setRevelado(true)
+    setTerminado(true)
   }
 
   const reset = () => {
@@ -180,6 +196,7 @@ export default function Crucigrama({ onBack }) {
     setResultado(null)
     setSelCell(null)
     setTerminado(false)
+    setRevelado(false)
   }
 
   const aw = getActiveWord()
@@ -187,18 +204,69 @@ export default function Crucigrama({ onBack }) {
   const wordCells = aw ? getWordCells(aw.num, aw.dir) : []
 
   if (terminado) {
+    const perfecta = resultado?.correctas === resultado?.total
     return (
-      <div className="text-center py-10 max-w-sm mx-auto">
-        <div className="text-6xl mb-4">🎉</div>
-        <h2 className="text-2xl font-bold text-gray-800 mb-2">¡Crucigrama completado!</h2>
-        <p className="text-gray-500 mb-6">Resolviste todos los términos correctamente</p>
-        <div className="bg-pibox-orange text-white rounded-2xl p-6 mb-6">
-          <p className="text-4xl font-bold">+{pts}</p>
-          <p className="text-sm opacity-80">puntos ganados</p>
+      <div className="max-w-lg mx-auto py-6">
+        {/* Encabezado resultado */}
+        <div className="text-center mb-6">
+          <div className="text-6xl mb-3">{perfecta ? '🏆' : resultado?.correctas >= resultado?.total * 0.7 ? '👍' : '📚'}</div>
+          <h2 className="text-2xl font-bold text-gray-800 mb-1">
+            {perfecta ? '¡Crucigrama perfecto!' : '¡Buen intento!'}
+          </h2>
+          <p className="text-gray-500 text-sm">
+            {resultado?.correctas} de {resultado?.total} letras correctas
+          </p>
         </div>
-        <button onClick={onBack} className="w-full bg-pibox-purple text-white font-bold py-3 rounded-xl">
-          Volver al menú de juegos
-        </button>
+
+        {/* Puntos */}
+        <div className="bg-pibox-orange text-white rounded-2xl p-5 mb-6 text-center">
+          <p className="text-4xl font-bold">+{pts}</p>
+          <p className="text-sm opacity-80 mt-1">puntos ganados ({resultado?.correctas}/{resultado?.total} letras correctas)</p>
+        </div>
+
+        {/* Respuestas correctas */}
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 mb-6">
+          <h3 className="font-bold text-gray-800 mb-4 text-sm uppercase tracking-wide">✅ Respuestas correctas</h3>
+          <div className="grid grid-cols-2 gap-3">
+            {PALABRAS.sort((a, b) => a.num - b.num).map(p => {
+              const cells = Array.from({ length: p.word.length }, (_, i) => {
+                const r = p.dir === 'H' ? p.row : p.row + i
+                const c = p.dir === 'H' ? p.col + i : p.col
+                return inp[`${r},${c}`]
+              })
+              const userWord = cells.join('')
+              const correct = userWord === p.word
+              return (
+                <div key={`${p.num}${p.dir}`}
+                  className={`p-3 rounded-xl border ${correct ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'}`}>
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className={`text-xs font-bold ${correct ? 'text-green-600' : 'text-red-500'}`}>
+                      {p.num}. {p.dir === 'H' ? '↔' : '↕'}
+                    </span>
+                    {correct
+                      ? <span className="text-xs text-green-600">✓</span>
+                      : <span className="text-xs text-red-500">✗</span>}
+                  </div>
+                  <p className="font-bold text-sm text-gray-800 tracking-widest">{p.word}</p>
+                  {!correct && userWord.length > 0 && (
+                    <p className="text-xs text-red-400 mt-0.5">Tu respuesta: {userWord || '—'}</p>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="flex gap-3">
+          <button onClick={reset}
+            className="flex-1 flex items-center justify-center gap-2 border-2 border-pibox-purple text-pibox-purple font-bold py-3 rounded-xl hover:bg-purple-50 transition-all text-sm">
+            <RotateCcw size={15} /> Intentar de nuevo
+          </button>
+          <button onClick={onBack}
+            className="flex-1 bg-pibox-purple text-white font-bold py-3 rounded-xl hover:bg-pibox-purple-dark transition-all text-sm">
+            Volver al menú
+          </button>
+        </div>
       </div>
     )
   }
@@ -296,14 +364,18 @@ export default function Crucigrama({ onBack }) {
       </div>
 
       {/* Botones acción */}
-      <div className="flex gap-3 mt-4">
+      <div className="flex gap-2 mt-4">
         <button onClick={verificar}
           className="flex-1 flex items-center justify-center gap-2 bg-pibox-purple text-white font-bold py-3 rounded-xl hover:bg-pibox-purple-dark transition-all text-sm">
-          <CheckCircle size={17} /> Verificar respuestas
+          <CheckCircle size={16} /> Verificar
+        </button>
+        <button onClick={terminar}
+          className="flex-1 flex items-center justify-center gap-2 bg-pibox-orange text-white font-bold py-3 rounded-xl hover:opacity-90 transition-all text-sm">
+          <Flag size={16} /> Terminar
         </button>
         <button onClick={reset}
-          className="flex items-center gap-2 px-4 py-3 border-2 border-gray-200 rounded-xl text-gray-600 font-semibold hover:bg-gray-50 text-sm">
-          <RotateCcw size={15} /> Reiniciar
+          className="flex items-center gap-1.5 px-3 py-3 border-2 border-gray-200 rounded-xl text-gray-500 font-semibold hover:bg-gray-50 text-sm">
+          <RotateCcw size={14} />
         </button>
       </div>
 
