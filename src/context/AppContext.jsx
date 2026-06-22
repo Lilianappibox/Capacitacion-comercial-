@@ -359,13 +359,18 @@ export function AppProvider({ children }) {
     setUsuarios(prev => { const next = prev.map(u => u.id === id ? { ...u, password: nuevaPassword } : u); fsSet('usuarios', next); return next })
   }
 
+  const updateRanking = (nuevoRanking) => {
+    setRanking(nuevoRanking)
+    fsSet('ranking', nuevoRanking)
+  }
+
   return (
     <AppContext.Provider value={{
       usuario, isAdmin, login, logout,
       usuarios, agregarUsuario, editarUsuario, eliminarUsuario, cambiarPassword,
       progreso, puntosTotales, completarModulo, sumarPuntos,
       historial, mesActual: getMesActual(),
-      ranking, setRanking,
+      ranking, setRanking: updateRanking,
       biblioteca, agregarDocumento, eliminarDocumento,
       flujos, agregarFlujo, editarFlujo, eliminarFlujo,
       actualizaciones, agregarActualizacion, editarActualizacion, eliminarActualizacion,
