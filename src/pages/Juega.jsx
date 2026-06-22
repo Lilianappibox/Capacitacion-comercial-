@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useApp } from '../context/AppContext'
 import { Timer, Star, Trophy, RefreshCw, CheckCircle, XCircle } from 'lucide-react'
+import Crucigrama from './Crucigrama'
 
 function Trivia({ onBack }) {
   const { sumarPuntos, trivia: TRIVIA_PREGUNTAS } = useApp()
@@ -244,6 +245,15 @@ export default function Juega() {
     </div>
   )
 
+  if (juego === 'crucigrama') return (
+    <div className="p-6 max-w-2xl mx-auto">
+      <button onClick={() => setJuego(null)} className="text-pibox-orange text-sm font-semibold mb-4 hover:underline">← Volver</button>
+      <h2 className="text-xl font-bold text-gray-800 mb-1">📝 Crucigrama Logístico</h2>
+      <p className="text-gray-500 text-sm mb-6">Términos de logística de última milla y Pibox</p>
+      <Crucigrama onBack={() => setJuego(null)} />
+    </div>
+  )
+
   return (
     <div className="p-6 max-w-3xl mx-auto">
       <div className="mb-6">
@@ -275,10 +285,22 @@ export default function Juega() {
           </div>
         </button>
 
-        <div className="md:col-span-2 bg-gray-100 rounded-2xl p-6 border-2 border-dashed border-gray-200 text-center opacity-60">
+        <button
+          onClick={() => setJuego('crucigrama')}
+          className="bg-gradient-to-br from-teal-600 to-teal-500 text-white rounded-2xl p-8 text-left hover:shadow-xl transition-all hover:-translate-y-1"
+        >
+          <div className="text-5xl mb-4">📝</div>
+          <h2 className="text-xl font-bold mb-2">Crucigrama Logístico</h2>
+          <p className="text-sm text-white/70 mb-4">Completa el crucigrama con términos de logística de última milla y del producto Pibox.</p>
+          <div className="bg-white/20 rounded-lg px-3 py-2 text-sm font-semibold inline-block">
+            Hasta +90 puntos
+          </div>
+        </button>
+
+        <div className="bg-gray-100 rounded-2xl p-6 border-2 border-dashed border-gray-200 text-center opacity-60 flex flex-col items-center justify-center">
           <div className="text-4xl mb-2">🎯</div>
           <h3 className="font-bold text-gray-600">Próximamente: Simulador de Objeciones</h3>
-          <p className="text-sm text-gray-500 mt-1">Practica el manejo de objeciones en tiempo real con escenarios reales de ventas</p>
+          <p className="text-sm text-gray-500 mt-1">Practica el manejo de objeciones con escenarios reales de ventas</p>
         </div>
       </div>
     </div>
